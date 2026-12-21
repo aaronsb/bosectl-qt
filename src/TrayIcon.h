@@ -78,6 +78,9 @@ private:
     QMenu* spatialMenu_;
     QActionGroup* spatialGroup_;
 
+    QAction* ncAction_;
+    QAction* modesAction_;
+    QAction* eqAction_;
     QAction* multipointAction_;
     QAction* autoPauseAction_;
     QAction* ancAction_;

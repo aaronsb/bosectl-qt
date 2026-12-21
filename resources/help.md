@@ -16,7 +16,7 @@ self-contained.
 
 ## Headphones {#menu.device}
 
-The name of the connected headphones, or "disconnected". Hover it to reach **Rename...**.
+The name of the connected headphones, or "disconnected". Hover it to reach **Rename...**. A slash through the tray icon means the headphones are unavailable. The menu shows the controls supported by your model.
 
 ### Rename... {#menu.rename}
 
@@ -100,7 +100,7 @@ Reduces the roar of wind on the microphones outdoors. While it is on, it overrid
 
 ## Multipoint {#menu.multipoint}
 
-Stays connected to two devices at once, such as a laptop and a phone, so you can move between them without re-pairing.
+Stays connected to two devices at once, such as a laptop and a phone, so you can move between them without re-pairing. On the NC 700 the check mark shows the current setting and the switch is read-only.
 
 ## Auto-Pause {#menu.auto-pause}
 
@@ -126,11 +126,11 @@ Closes bosectl-qt. The headphones keep their current settings.
 
 ## Noise cancellation level {#nc.slider}
 
-How much outside sound is blocked, from **Max NC** (0, quietest) to **Ambient** (10, hear your surroundings). Needs ANC on and Wind Block off to take effect.
+How much outside sound is blocked, from **Max NC** (0, quietest) to **Ambient** (10, hear your surroundings). If your model has ANC and Wind Block switches, turn ANC on and Wind Block off to hear the change.
 
 ## Apply {#nc.apply}
 
-Sends the chosen level to the headphones.
+Sends your changes to the headphones. On the NC 700, the three presets set the levels the noise control button cycles through, from left to right. **Remember last level** keeps the last level after power off. The scale runs from 0 for maximum cancellation to 10 for ambient sound.
 
 # Modes {#modes}
 

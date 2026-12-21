@@ -11,6 +11,7 @@
 
 #include "bmap.h"
 #include "Logging.h"
+#include "NcOptions.h"
 
 struct EqState {
     int8_t bass = 0;
@@ -39,6 +40,15 @@ Q_DECLARE_METATYPE(ModeInfo)
 Q_DECLARE_METATYPE(QList<ModeInfo>)
 
 struct DeviceState {
+    enum Control {
+        Level = 1, Anc = 2, WindAndSpatial = 4, Modes = 8, EditModes = 16, Equalizer = 32,
+        Sidetone = 64, Multipoint = 128, ToggleMultipoint = 256, AutoPause = 512,
+        PowerOff = 1024, NoisePresets = 2048
+    };
+    Q_DECLARE_FLAGS(Controls, Control)
+    Controls controls;
+    static Controls controlsFor(const bmap::DeviceConfig& config);
+
     uint8_t battery = 0;
     QString mode;
     uint8_t cncLevel = 0;
@@ -58,6 +68,7 @@ struct DeviceState {
 
     bool operator==(const DeviceState& o) const {
         return connected == o.connected
+            && controls == o.controls
             && battery == o.battery
             && cncLevel == o.cncLevel
             && cncMax == o.cncMax
@@ -146,6 +157,7 @@ public:
     static void registerMetaTypes() {
         qRegisterMetaType<uint8_t>("uint8_t");
         qRegisterMetaType<int8_t>("int8_t");
+        qRegisterMetaType<NcOptions>("NcOptions");
         qRegisterMetaType<EqState>("EqState");
         qRegisterMetaType<DeviceState>("DeviceState");
         qRegisterMetaType<QStringList>("QStringList");
@@ -170,6 +182,8 @@ public:
 
 signals:
     void statusReady(DeviceState state);
+    void ncOptionsReady(NcOptions options);
+    void cncApplied(int level);
     void modesReady(QStringList modes);
     void modeDetailsReady(QList<ModeInfo> modes, uint8_t activeIdx);
     void error(QString message);
@@ -264,12 +278,16 @@ public slots:
         }
     }
 
+    void fetchNcOptions();
+    void saveNcOptions(NcOptions changes);
+
     void setCnc(uint8_t level) {
         BusyGuard guard(this);
         std::lock_guard lock(mutex_);
         if (!conn_) return;
         try {
             conn_->set_cnc(level);
+            emit cncApplied(level);
             emitStatus();
         } catch (const std::exception& e) { emit error(QString::fromStdString(e.what())); }
     }
@@ -556,6 +574,7 @@ private:
         auto s = conn_->status();
         DeviceState ds;
         ds.connected = true;
+        ds.controls = DeviceState::controlsFor(conn_->config());
         ds.battery = s.battery;
         ds.mode = QString::fromStdString(s.mode);
         ds.cncLevel = s.cnc_level;
@@ -574,7 +593,9 @@ private:
             else if (b.band_id == 2) ds.eq.treble = b.current;
         }
 
-        // Read direct audio settings via [31.10]: {cnc, auto_cnc, spatial, wind, anc}
+        // The library chooses direct audio settings, a mode or the CNC flags.
+        if (!ds.controls.testFlag(DeviceState::WindAndSpatial) &&
+            !ds.controls.testFlag(DeviceState::Anc)) return ds;
         try {
             auto as = conn_->audio_settings();
             ds.cncLevel = as[0];

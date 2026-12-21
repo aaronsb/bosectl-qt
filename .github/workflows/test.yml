@@ -19,7 +19,7 @@ jobs:
       - name: Install Qt6, BlueZ headers, CMake
         run: |
           sudo apt-get update
-          sudo apt-get install -y qt6-base-dev libbluetooth-dev cmake ninja-build
+          sudo apt-get install -y qt6-base-dev libqt6svg6 libbluetooth-dev cmake ninja-build
 
       - name: Configure
         run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -Wno-dev

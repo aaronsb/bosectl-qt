@@ -13,6 +13,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSlider>
+#include <QSpinBox>
 
 #include <memory>
 
@@ -78,6 +79,9 @@ private slots:
         sim = std::make_shared<SimDevice>();
         tray = std::make_unique<TrayIcon>(sim);
         control = std::make_unique<SimControl>(tray.get(), sim);
+        // Before the event loop receives the first status the headset is unavailable.
+        QCOMPARE(tray->icon().pixmap(24).toImage(),
+                 QIcon(":/bosectl-qt-unavailable.svg").pixmap(24).toImage());
         QTRY_VERIFY(menuHas("Battery: 80%"));
     }
 
@@ -123,6 +127,31 @@ private slots:
         control->SetBattery(16);
         control->Refresh();
         QTRY_VERIFY(menuHas("Battery: 16%"));
+    }
+
+    void trayIconTracksReachability() {
+        const QIcon connected(":/bosectl-qt.svg");
+        const QIcon unavailable(":/bosectl-qt-unavailable.svg");
+        for (int size : {16, 20, 24}) {
+            const auto normal = connected.pixmap(size).toImage();
+            const auto offline = unavailable.pixmap(size).toImage();
+            QVERIFY(!normal.isNull());
+            QVERIFY(!offline.isNull());
+            QVERIFY(normal != offline);
+            QCOMPARE(tray->icon().pixmap(size).toImage(), normal);
+        }
+
+        auto icon = [](const QIcon& i) { return i.pixmap(24).toImage(); };
+        control->SetReachable(false);
+        control->Refresh();
+        QTRY_COMPARE(icon(tray->icon()), icon(unavailable));
+        QVERIFY(control->Trigger("Connect"));
+        QTRY_COMPARE(control->Tooltip(), QString("Connecting…"));
+        QTRY_COMPARE(control->Tooltip(), QString("Disconnected"));
+        QCOMPARE(icon(tray->icon()), icon(unavailable));
+        control->SetReachable(true);
+        QVERIFY(control->Trigger("Connect"));
+        QTRY_COMPARE(icon(tray->icon()), icon(connected));
     }
 
     void droppedLinkShowsDisconnected() {
@@ -197,6 +226,67 @@ private slots:
     }
 
     // ── Windows ─────────────────────────────────────────────────────────────
+
+    void nc700MenuAndPresets() {
+        control.reset();
+        tray.reset();
+        sim = std::make_shared<SimDevice>(SimDevice::Model::Nc700);
+        tray = std::make_unique<TrayIcon>(sim);
+        control = std::make_unique<SimControl>(tray.get(), sim);
+        QTRY_VERIFY(menuHas("NC 700"));
+        QVERIFY(menuHas("Multipoint [disabled] [checked]"));
+        QVERIFY(!control->Trigger("Multipoint"));
+        QVERIFY(menuHas("Noise Cancellation (ANC)"));
+        QVERIFY(menuHas("Equalizer..."));
+        QVERIFY(menuHas("Sidetone"));
+        for (auto label : {"Spatial Audio", "Wind Block", "Modes...", "Auto-Pause", "Power Off"})
+            QVERIFY2(!menu().contains(label), label);
+        QVERIFY(!control->Tooltip().contains("Mode:"));
+        QVERIFY(!control->Tooltip().contains("Wind:"));
+        QVERIFY(control->Tooltip().contains("ANC: off"));
+        QVERIFY(control->Trigger("Noise Cancellation..."));
+        QTRY_VERIFY(control->Windows().contains("Noise Cancellation - bosectl"));
+        auto* w = window("Noise Cancellation - bosectl");
+        auto spins = w->findChildren<QSpinBox*>();
+        QCOMPARE(spins.size(), 3);
+        QTRY_VERIFY(spins[0]->isEnabled());
+        QCOMPARE(spins[0]->value(), 3);
+        QCOMPARE(spins[1]->value(), 4);
+        QCOMPARE(spins[2]->value(), 9);
+        auto* remember = w->findChild<QCheckBox*>();
+        QVERIFY(remember && !remember->isChecked());
+        QSignalSpy levelChanges(qobject_cast<NcWindow*>(w), &NcWindow::cncChanged);
+        QSignalSpy optionsChanges(qobject_cast<NcWindow*>(w), &NcWindow::optionsChanged);
+        button(w, "Apply")->click();
+        QCOMPARE(levelChanges.count(), 0);
+        QCOMPARE(optionsChanges.count(), 0);
+        spins[0]->setValue(0);
+        spins[1]->setValue(5);
+        spins[2]->setValue(10);
+        remember->click();
+        QVERIFY(device().contains("presets=3,4,9 remember=0"));
+        button(w, "Apply")->click();
+        QCOMPARE(levelChanges.count(), 0);
+        QCOMPARE(optionsChanges.count(), 1);
+        QTRY_VERIFY(device().contains("presets=0,5,10 remember=1"));
+        QTRY_VERIFY(remember->isEnabled());
+        QCOMPARE(w->findChild<QSlider*>()->value(), 4);
+        QVERIFY(device().contains("cnc=4"));
+        QVERIFY(device().contains("anc=0"));
+        button(w, "Close")->click();
+        QVERIFY(control->Trigger("Noise Cancellation (ANC)"));
+        QTRY_VERIFY(control->Tooltip().contains("ANC: on · NC 4/10"));
+        QVERIFY(control->Trigger("Noise Cancellation..."));
+        QTRY_VERIFY(remember->isVisible() && remember->isEnabled());
+        QCOMPARE(spins[2]->value(), 10);
+        QVERIFY(remember->isChecked());
+        remember->click();
+        button(w, "Apply")->click();
+        QTRY_VERIFY(device().contains("presets=0,5,10 remember=0"));
+        const auto changes = qvariant_cast<NcOptions>(optionsChanges.last().first());
+        QVERIFY(!changes.presets.has_value());
+        QVERIFY(changes.remember.has_value() && !*changes.remember);
+    }
 
     void noiseCancellationApplies() {
         QVERIFY(control->Trigger("Noise Cancellation..."));
