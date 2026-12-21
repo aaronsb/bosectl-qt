@@ -22,6 +22,13 @@ class ModeWindow : public QWidget {
 public:
     explicit ModeWindow(QWidget* parent = nullptr);
 
+    void setCapabilities(bool edit, bool anc) {
+        ancToggleCheck_->setVisible(anc);
+        newBtn_->setVisible(edit);
+        saveBtn_->setVisible(edit);
+        deleteBtn_->setVisible(edit);
+    }
+
     void setModes(const QList<ModeInfo>& modes, uint8_t activeIdx);
 
 signals:

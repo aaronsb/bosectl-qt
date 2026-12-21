@@ -97,6 +97,7 @@ private slots:
     void deviceState_equalityCoversEveryField() {
         DeviceState a, b;
         QVERIFY(a == b);
+        b.controls |= DeviceState::Anc; QVERIFY(a != b); b = a;
         b.windBlock = !a.windBlock;  QVERIFY(a != b); b = a;
         b.deviceType = "qc45";       QVERIFY(a != b); b = a;
         b.eq.treble = 3;             QVERIFY(a != b);
@@ -149,6 +150,53 @@ private slots:
         rig.worker.saveMode(3, "Music", 2, 0, true, false);
         QCOMPARE(errors.count(), 1);
         QVERIFY(errors.first().first().toString().contains("not supported"));
+    }
+
+    void deviceControlsFollowConfig() {
+        const auto qc45 = DeviceState::controlsFor(bmap::qc45());
+        QVERIFY(qc45.testFlag(DeviceState::Level));
+        QVERIFY(qc45.testFlag(DeviceState::EditModes));
+        QVERIFY(!qc45.testFlag(DeviceState::Anc));
+        const auto open = DeviceState::controlsFor(bmap::ultra_open());
+        QVERIFY(open.testFlag(DeviceState::Modes));
+        QVERIFY(!open.testFlag(DeviceState::EditModes));
+        QVERIFY(!open.testFlag(DeviceState::Level));
+        const auto qc35 = DeviceState::controlsFor(bmap::qc35());
+        QVERIFY(!qc35.testFlag(DeviceState::Equalizer));
+        QVERIFY(qc35.testFlag(DeviceState::Sidetone));
+    }
+
+    void presetReadFailureDoesNotSupplyDefaults() {
+        BmapWorker::registerMetaTypes();
+        Rig rig(bmap::nc700(), {0});
+        rig.t->add(1, 15, 3, {0, 3}); // truncated preset list
+        QSignalSpy errors(&rig.worker, &BmapWorker::error);
+        QSignalSpy options(&rig.worker, &BmapWorker::ncOptionsReady);
+        rig.worker.fetchNcOptions();
+        QCOMPARE(errors.count(), 1);
+        QCOMPARE(options.count(), 1);
+        const auto result = qvariant_cast<NcOptions>(options.first().first());
+        QVERIFY(!result.presets && !result.remember);
+        QCOMPARE(rig.t->sent.size(), size_t(1));
+        QCOMPARE(rig.t->sent.front()[2], uint8_t(1)); // GET only
+    }
+
+    void failedPresetWriteReloadsActualSettings() {
+        BmapWorker::registerMetaTypes();
+        Rig rig(bmap::nc700(), {0});
+        rig.t->add(1, 5, 4, {4}); // refuses the initial CNC read for the write
+        rig.t->add(1, 15, 3, {0, 3, 4, 9});
+        rig.t->add(1, 14, 3, {0});
+        QSignalSpy errors(&rig.worker, &BmapWorker::error);
+        QSignalSpy options(&rig.worker, &BmapWorker::ncOptionsReady);
+        rig.worker.saveNcOptions({std::array<uint8_t, 3>{0, 5, 10}, true});
+        QCOMPARE(errors.count(), 1);
+        QCOMPARE(options.count(), 1);
+        const auto result = qvariant_cast<NcOptions>(options.first().first());
+        QVERIFY(result.presets && result.remember);
+        QCOMPARE((*result.presets)[0], uint8_t(3));
+        QVERIFY(!*result.remember);
+        for (const auto& p : rig.t->sent) QCOMPARE(p[2], uint8_t(1));
     }
 
     void setCnc_withoutConnection_isNoop() {

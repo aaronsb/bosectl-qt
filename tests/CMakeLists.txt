@@ -30,6 +30,7 @@ add_test(NAME bmap_tests COMMAND bmap_tests)
 
 add_executable(bosectl-qt_tests
     test_bmap_worker.cpp
+    ${CMAKE_SOURCE_DIR}/src/BmapWorker.cpp
     ${CMAKE_SOURCE_DIR}/src/BmapWorker.h
     ${CMAKE_SOURCE_DIR}/src/Logging.cpp
 )

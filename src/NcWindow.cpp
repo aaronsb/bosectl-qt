@@ -20,13 +20,13 @@ NcWindow::NcWindow(QWidget* parent)
     title->setAlignment(Qt::AlignCenter);
     root->addWidget(title);
 
-    auto* hint = new QLabel("Requires ANC on and Wind Block off");
-    hint->setAlignment(Qt::AlignCenter);
-    QFont hintFont = hint->font();
+    hint_ = new QLabel;
+    hint_->setAlignment(Qt::AlignCenter);
+    QFont hintFont = hint_->font();
     hintFont.setPointSize(hintFont.pointSize() - 1);
-    hint->setFont(hintFont);
-    hint->setStyleSheet("color: gray;");
-    root->addWidget(hint);
+    hint_->setFont(hintFont);
+    hint_->setStyleSheet("color: gray;");
+    root->addWidget(hint_);
 
     // Endpoint labels above the slider
     auto* endpointRow = new QHBoxLayout;
@@ -58,6 +58,27 @@ NcWindow::NcWindow(QWidget* parent)
     sliderRow->addWidget(valueLabel_);
     root->addLayout(sliderRow);
 
+    options_ = new QWidget;
+    auto* optionsLayout = new QVBoxLayout(options_);
+    optionsLayout->setContentsMargins(0, 0, 0, 0);
+    auto* label = new QLabel("Noise control button presets");
+    optionsLayout->addWidget(label);
+    auto* levels = new QHBoxLayout;
+    for (size_t i = 0; i < steps_.size(); ++i) {
+        auto* step = new QSpinBox;
+        step->setRange(0, 10);
+        step->setAccessibleName(QString("Preset %1").arg(i + 1));
+        step->setToolTip("Button cycle order, from 0 (Max NC) to 10 (Ambient).");
+        steps_[i] = step;
+        levels->addWidget(step);
+    }
+    optionsLayout->addLayout(levels);
+    remember_ = new QCheckBox("Remember last level");
+    remember_->setToolTip("Keep the last noise cancellation level after power off.");
+    optionsLayout->addWidget(remember_);
+    root->addWidget(options_);
+    options_->hide();
+
     statusLabel_ = new QLabel;
     statusLabel_->setAlignment(Qt::AlignCenter);
     root->addWidget(statusLabel_);
@@ -76,10 +97,22 @@ NcWindow::NcWindow(QWidget* parent)
         valueLabel_->setText(QString::number(v));
     });
 
-    // Apply button sends the current slider value
+    // Opening the dialog or editing one setting must not rewrite the others.
     connect(applyBtn, &QPushButton::clicked, this, [this] {
         qCInfo(lcUi) << "NC: apply clicked; level=" << slider_->value();
-        emit cncChanged(slider_->value());
+        if (!options_->isVisible() || slider_->value() != originalLevel_)
+            emit cncChanged(slider_->value());
+        if (!options_->isVisible() || !options_->isEnabled()) return;
+        NcOptions changes;
+        std::array<uint8_t, 3> steps;
+        for (size_t i = 0; i < steps.size(); ++i)
+            steps[i] = static_cast<uint8_t>(steps_[i]->value());
+        if (steps != original_.presets) changes.presets = steps;
+        if (remember_->isChecked() != original_.remember) changes.remember = remember_->isChecked();
+        if (changes.presets || changes.remember) {
+            options_->setEnabled(false);
+            emit optionsChanged(changes);
+        }
     });
 
     connect(closeBtn, &QPushButton::clicked, this, &QWidget::close);
@@ -90,7 +123,26 @@ NcWindow::NcWindow(QWidget* parent)
     applyBtn->setToolTip(help.tooltip("nc.apply"));
 }
 
+void NcWindow::configure(bool anc, bool wind, bool presets) {
+    hint_->setText(anc && wind ? "Requires ANC on and Wind Block off"
+                   : anc ? "Requires ANC on" : wind ? "Requires Wind Block off" : "");
+    hint_->setVisible(anc || wind);
+    options_->setVisible(presets);
+    setOptions({});
+    adjustSize();
+}
+
+void NcWindow::setOptions(NcOptions options) {
+    original_ = options;
+    options_->setEnabled(options.presets.has_value() && options.remember.has_value());
+    if (!options_->isEnabled()) return;
+    for (size_t i = 0; i < steps_.size(); ++i)
+        steps_[i]->setValue((*options.presets)[i]);
+    remember_->setChecked(*options.remember);
+}
+
 void NcWindow::setValue(int val) {
+    originalLevel_ = val;
     slider_->blockSignals(true);
     slider_->setValue(val);
     slider_->blockSignals(false);

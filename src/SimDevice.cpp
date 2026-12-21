@@ -25,7 +25,7 @@ constexpr uint8_t kCncMax = 10;
 
 }  // namespace
 
-SimDevice::SimDevice() { seed(); }
+SimDevice::SimDevice(Model model) : model_(model) { seed(); }
 
 void SimDevice::reset() {
     std::lock_guard lock(mutex_);
@@ -41,6 +41,16 @@ void SimDevice::seed() {
     sidetone_ = 3;             // low
     multipoint_ = true;
     autoPause_ = true;
+    if (model_ == Model::Nc700) {
+        name_ = "NC 700";
+        firmware_ = "1.8.2-11524+e0f7590";
+        // Recorded starting state from bosectl's nc700-set-anc-on case.
+        audio_ = {4, 0, 0, 0, 0};
+        presets_ = {0, 3, 4, 9};
+        remember_ = false;
+        autoPause_ = false;
+        return;
+    }
     // Presets: fixed names, read-only. Their settings are what switching to
     // them applies.
     slots_[0] = {"Quiet", 10, 0, true, true, false, true};
@@ -102,6 +112,9 @@ std::string SimDevice::describe() const {
       << " multipoint=" << (multipoint_ ? 1 : 0)
       << " autopause=" << (autoPause_ ? 1 : 0)
       << " latency=" << latencyMs_;
+    if (model_ == Model::Nc700)
+        s << " presets=" << int(presets_[1]) << "," << int(presets_[2]) << "," << int(presets_[3])
+          << " remember=" << remember_;
     return s.str();
 }
 
@@ -159,6 +172,32 @@ std::vector<uint8_t> SimDevice::handleLocked(uint8_t fb, uint8_t fn, Operator op
         return status(out);
     };
     auto audioReply = [&] { return status({audio_.begin(), audio_.end()}); };
+
+    if (model_ == Model::Nc700) {
+        if (fb == 31 || fb == 7 || (fb == 1 && (fn == 3 || fn == 24))) return error(kFuncNotSupp);
+        if (fb == 1 && fn == 10) return get ? status({3}) : error(kFuncNotSupp);
+        if (fb == 1 && fn == 5) {
+            if (setget && p.size() == 2) {
+                // Switching ANC on recalls the selected preset before a second
+                // write can set the requested step.
+                audio_[0] = p[1] && !audio_[4] ? presets_[1 + presets_[0]] : p[0];
+                audio_[4] = p[1];
+            } else if (!get) return error(kInvalidData);
+            return status({11, audio_[0], audio_[4]});
+        }
+        if (fb == 1 && fn == 14) {
+            if (setget && p.size() == 1) remember_ = p[0] != 0;
+            else if (!get) return error(kInvalidData);
+            return status({uint8_t(remember_)});
+        }
+        if (fb == 1 && fn == 15) {
+            if (setget && p.size() == 4 && p[0] < 3 && audio_[4]) {
+                std::copy(p.begin(), p.end(), presets_.begin());
+                audio_[0] = presets_[1 + presets_[0]];
+            } else if (!get) return error(kInvalidData);
+            return status({presets_.begin(), presets_.end()});
+        }
+    }
 
     switch ((fb << 8) | fn) {
     case (0 << 8) | 5:  // firmware

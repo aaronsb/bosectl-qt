@@ -24,6 +24,8 @@ nest.
 make sim    # the tray in your live session, backed by the simulated headset
 ```
 
+Use `BOSECTL_QT_SIM=nc700 ./build/bosectl-qt` to try the NC 700 menu. The simulated headset starts with ANC off, level 4 and button presets 3, 4 and 9. These values come from the library’s `nc700-set-anc-on` replay. The tray tests exercise the preset and persistence controls, preserve the current level and check the read-only multipoint indicator. Both simulators keep Bluetooth and the BlueZ battery provider out of the test.
+
 A sim-mode app exports `org.bosectl.qt /Sim` on its session bus:
 
 | Method | Does |
