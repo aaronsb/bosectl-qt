@@ -31,7 +31,7 @@ TrayIcon::TrayIcon(std::shared_ptr<SimDevice> sim, QObject* parent)
     , pollTimer_(new QTimer(this))
 {
     BmapWorker::registerMetaTypes();
-    setIcon(QIcon(":/bosectl-qt.svg"));
+    setIcon(QIcon(":/bosectl-qt-unavailable.svg"));
     setToolTip("bosectl - Disconnected");
 
     buildMenu();
@@ -395,6 +395,9 @@ void TrayIcon::onStatusReady(DeviceState state) {
     lastState_ = state;
     reconnectInFlight_ = false;
 
+    if (state.connected != wasConnected)
+        setIcon(QIcon(state.connected ? ":/bosectl-qt.svg" : ":/bosectl-qt-unavailable.svg"));
+
     if (state.connected && !wasConnected) {
         qCInfo(lcTray) << "connected:" << state.deviceName
                        << "fw" << state.firmware
@@ -568,9 +571,7 @@ void TrayIcon::onError(QString message) {
 
 void TrayIcon::onDisconnected() {
     qCInfo(lcTray) << "disconnected signal from worker";
-    reconnectInFlight_ = false;
-    lastState_ = DeviceState{};
-    onStatusReady(lastState_);
+    onStatusReady(DeviceState{});
 }
 
 void TrayIcon::onSidetoneSelected(QAction* action) {

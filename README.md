@@ -6,6 +6,12 @@ To the best of my knowledge this is the first Qt/native tray app on Linux that s
 
 ## Screenshots
 
+### Connection state
+
+The slash appears while the headset is unavailable, including at startup. The regular icon returns when the app connects. Each pair below shows connected and unavailable at 16, 20 and 24 pixels.
+
+![Tray icons on light and dark panels](docs/media/tray-icons.png)
+
 ### Tray menu
 
 ![Tray menu](docs/media/tray-menu.png)
@@ -103,26 +109,26 @@ Flatpak and AppImage builds are planned. For now, [build from source](#building)
 ### Dependencies
 
 - CMake ≥ 3.16
-- Qt6 (Widgets)
+- Qt6 (Widgets, DBus and the SVG icon plugin)
 - libbluetooth (BlueZ)
 - A C++17 compiler
 
 On Arch:
 
 ```bash
-sudo pacman -S qt6-base bluez-libs cmake
+sudo pacman -S qt6-base qt6-svg bluez-libs cmake
 ```
 
 On Debian/Ubuntu:
 
 ```bash
-sudo apt install qt6-base-dev libbluetooth-dev cmake build-essential
+sudo apt install qt6-base-dev libqt6svg6 libbluetooth-dev cmake build-essential
 ```
 
 On Fedora:
 
 ```bash
-sudo dnf install qt6-qtbase-devel bluez-libs-devel cmake gcc-c++
+sudo dnf install qt6-qtbase-devel qt6-qtsvg bluez-libs-devel cmake gcc-c++
 ```
 
 ### Build

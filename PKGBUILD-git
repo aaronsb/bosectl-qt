@@ -9,6 +9,7 @@ url="https://github.com/aaronsb/bosectl-qt"
 license=('MIT')
 depends=(
     'qt6-base'
+    'qt6-svg'  # QIcon loads the tray SVGs through the Qt SVG plugin.
     'bluez-libs'
     'bluez'
     # CMake installs bosectl-qt.svg into

@@ -78,6 +78,9 @@ private slots:
         sim = std::make_shared<SimDevice>();
         tray = std::make_unique<TrayIcon>(sim);
         control = std::make_unique<SimControl>(tray.get(), sim);
+        // Before the event loop receives the first status the headset is unavailable.
+        QCOMPARE(tray->icon().pixmap(24).toImage(),
+                 QIcon(":/bosectl-qt-unavailable.svg").pixmap(24).toImage());
         QTRY_VERIFY(menuHas("Battery: 80%"));
     }
 
@@ -123,6 +126,31 @@ private slots:
         control->SetBattery(16);
         control->Refresh();
         QTRY_VERIFY(menuHas("Battery: 16%"));
+    }
+
+    void trayIconTracksReachability() {
+        const QIcon connected(":/bosectl-qt.svg");
+        const QIcon unavailable(":/bosectl-qt-unavailable.svg");
+        for (int size : {16, 20, 24}) {
+            const auto normal = connected.pixmap(size).toImage();
+            const auto offline = unavailable.pixmap(size).toImage();
+            QVERIFY(!normal.isNull());
+            QVERIFY(!offline.isNull());
+            QVERIFY(normal != offline);
+            QCOMPARE(tray->icon().pixmap(size).toImage(), normal);
+        }
+
+        auto icon = [](const QIcon& i) { return i.pixmap(24).toImage(); };
+        control->SetReachable(false);
+        control->Refresh();
+        QTRY_COMPARE(icon(tray->icon()), icon(unavailable));
+        QVERIFY(control->Trigger("Connect"));
+        QTRY_COMPARE(control->Tooltip(), QString("Connecting…"));
+        QTRY_COMPARE(control->Tooltip(), QString("Disconnected"));
+        QCOMPARE(icon(tray->icon()), icon(unavailable));
+        control->SetReachable(true);
+        QVERIFY(control->Trigger("Connect"));
+        QTRY_COMPARE(icon(tray->icon()), icon(connected));
     }
 
     void droppedLinkShowsDisconnected() {
