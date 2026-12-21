@@ -9,7 +9,7 @@
 
 #include "bmap.h"
 
-// A simulated QC Ultra 2 for screenshots and UI tests. It answers the BMAP
+// A simulated QC Ultra 2 or NC 700 for screenshots and UI tests. It answers the BMAP
 // packets BmapConnection sends with the replies a real headset gives, and
 // keeps state: a SETGET changes what the next GET returns, a mode switch
 // applies that mode's settings, a profile write fills a slot.
@@ -23,7 +23,7 @@
 // latency. Every member function takes the mutex.
 class SimDevice : public std::enable_shared_from_this<SimDevice> {
 public:
-    static constexpr const char* kDeviceType = "qc_ultra2";
+    enum class Model { Ultra2, Nc700 };
     // Locally administered, so it can never be a real device's address.
     static constexpr const char* kMac = "02:00:00:B0:5E:01";
 
@@ -39,9 +39,10 @@ public:
 
     // Construct through std::make_shared: connect() hands the transport a
     // shared_ptr to this device.
-    SimDevice();
+    explicit SimDevice(Model model = Model::Ultra2);
 
-    bmap::DeviceConfig config() const { return bmap::qc_ultra2(); }
+    const char* deviceType() const { return model_ == Model::Nc700 ? "nc700" : "qc_ultra2"; }
+    bmap::DeviceConfig config() const { return model_ == Model::Nc700 ? bmap::nc700() : bmap::qc_ultra2(); }
 
     // A transport onto this device. Throws the error a powered-off headset
     // gives when the device is unreachable.
@@ -71,6 +72,9 @@ private:
     void applyMode(uint8_t idx);
     void seed();   // the starting state; mutex_ held or not yet shared
 
+    const Model model_;
+    std::array<uint8_t, 4> presets_{};  // selected index, then the three steps
+    bool remember_ = false;
     mutable std::mutex mutex_;
     bool reachable_ = true;
     int latencyMs_ = 0;

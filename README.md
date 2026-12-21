@@ -6,6 +6,12 @@ To the best of my knowledge this is the first Qt/native tray app on Linux that s
 
 ## Screenshots
 
+### Connection state
+
+The slash appears while the headset is unavailable, including at startup. The regular icon returns when the app connects. Each pair below shows connected and unavailable at 16, 20 and 24 pixels.
+
+![Tray icons on light and dark panels](docs/media/tray-icons.png)
+
 ### Tray menu
 
 ![Tray menu](docs/media/tray-menu.png)
@@ -64,14 +70,14 @@ bosectl-qt talks to any headset the [bosectl](https://github.com/aaronsb/bosectl
 
 | Device | Codename | bosectl-qt | What to expect |
 |---|---|---|---|
-| QuietComfort Ultra Headphones (2nd Gen) | `wolverine` | ✅ Yes | Everything in the menu and windows |
+| QuietComfort Ultra Headphones (2nd Gen) | `wolverine` | ✅ Yes | All controls shown for this model |
 | QuietComfort Ultra Earbuds (2nd Gen) | `edith` | 🟡 Probably | Same protocol as the headphones. One battery figure for the pair; the case is not shown |
 | QuietComfort Headphones | `prince` | 🟡 Probably | EQ, modes and two custom profile slots. The NC slider, spatial audio and Wind Block change the active custom profile, so they report an error on Quiet or Aware. No ANC toggle |
 | QuietComfort 45 | `duran` | 🟡 Probably | As the QuietComfort Headphones: EQ, modes, two custom slots, NC through the active custom profile |
-| QuietComfort Earbuds | `lando` | ⚪ Untested | NC slider, EQ and four fixed modes. Profile editing reports "not supported" |
+| QuietComfort Earbuds | `lando` | ⚪ Untested | NC slider, EQ and four fixed modes. Profile editing is unavailable |
 | QuietComfort 35 / 35 II | `baywolf` | ⚪ Untested | Battery, name and sidetone. Its ANR levels (off/low/high/wind) have no control in the app yet |
 | Ultra Open Earbuds | `serena` | ⚪ Untested | Open-ear, so no NC. EQ, multipoint and mode switching |
-| Noise Cancelling Headphones 700 | `goodyear` | ⚪ Untested | Shows battery, firmware, name, the NC slider (11 levels), EQ, multipoint and sidetone. Only the NC slider changes the headset: rename, EQ, multipoint and sidetone report that bosectl does not write them yet, until a write to each has been checked on a 700. It has no modes, so the Modes window and mode switching do not work, and Spatial Audio, Noise Cancellation (ANC), Wind Block, Auto-Pause and Power Off report "not supported" |
+| Noise Cancelling Headphones 700 | `goodyear` | 🟡 Probably | ANC, level, three button presets, remember last level, EQ, rename and sidetone. Multipoint is read-only. Tested in the simulator, awaiting an app test on hardware |
 | QuietComfort Ultra Headphones (1st Gen), QuietComfort Earbuds II, QuietComfort Ultra Earbuds (1st Gen) | | ❌ Not yet | Recognised by product ID, but no configuration yet |
 
 Have one of these? A report moves it up the table:
@@ -103,26 +109,26 @@ Flatpak and AppImage builds are planned. For now, [build from source](#building)
 ### Dependencies
 
 - CMake ≥ 3.16
-- Qt6 (Widgets)
+- Qt6 (Widgets, DBus and the SVG icon plugin)
 - libbluetooth (BlueZ)
 - A C++17 compiler
 
 On Arch:
 
 ```bash
-sudo pacman -S qt6-base bluez-libs cmake
+sudo pacman -S qt6-base qt6-svg bluez-libs cmake
 ```
 
 On Debian/Ubuntu:
 
 ```bash
-sudo apt install qt6-base-dev libbluetooth-dev cmake build-essential
+sudo apt install qt6-base-dev libqt6svg6 libbluetooth-dev cmake build-essential
 ```
 
 On Fedora:
 
 ```bash
-sudo dnf install qt6-qtbase-devel bluez-libs-devel cmake gcc-c++
+sudo dnf install qt6-qtbase-devel qt6-qtsvg bluez-libs-devel cmake gcc-c++
 ```
 
 ### Build
@@ -183,6 +189,14 @@ cp /usr/share/bosectl-qt/bosectl-qt-autostart.desktop ~/.config/autostart/bosect
 5. **Help...** in the menu explains every entry and window
 
 The sliders and the Mode manager open separate windows instead of being embedded in the tray menu — this is a deliberate design choice because Qt's `QWidgetAction` doesn't render reliably inside menus on Wayland.
+
+### NC 700
+
+![NC 700 presets in the simulated headset window](docs/media/nc700-presets.png)
+
+Open **Noise Cancellation…** to set the three levels the noise control button cycles through. Each box uses the slider’s scale, from 0 for maximum cancellation to 10 for ambient sound. Select **Remember last level** to keep the level across power cycles. Click **Apply** to save changes. The app reads these settings when the window opens.
+
+The tray uses [bosectl v0.7.0](https://github.com/aaronsb/bosectl/releases/tag/v0.7.0) to select controls for each model. On the NC 700, the Multipoint check mark shows the reported state. Modes, Spatial Audio, Wind Block, Auto-Pause and Power Off are absent.
 
 ### Noise cancellation quirks
 

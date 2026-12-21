@@ -31,7 +31,7 @@ TrayIcon::TrayIcon(std::shared_ptr<SimDevice> sim, QObject* parent)
     , pollTimer_(new QTimer(this))
 {
     BmapWorker::registerMetaTypes();
-    setIcon(QIcon(":/bosectl-qt.svg"));
+    setIcon(QIcon(":/bosectl-qt-unavailable.svg"));
     setToolTip("bosectl - Disconnected");
 
     buildMenu();
@@ -44,7 +44,7 @@ TrayIcon::TrayIcon(std::shared_ptr<SimDevice> sim, QObject* parent)
             BmapWorker::Link link;
             link.conn = std::make_unique<bmap::BmapConnection>(sim->connect(), sim->config());
             link.mac = SimDevice::kMac;
-            link.deviceType = SimDevice::kDeviceType;
+            link.deviceType = sim->deviceType();
             return link;
         });
     } else {
@@ -90,6 +90,10 @@ TrayIcon::TrayIcon(std::shared_ptr<SimDevice> sim, QObject* parent)
         QMetaObject::invokeMethod(worker_, "setEq", Qt::QueuedConnection,
                                   Q_ARG(int8_t, b), Q_ARG(int8_t, m), Q_ARG(int8_t, t));
     });
+
+    connect(worker_, &BmapWorker::cncApplied, ncWindow_, &NcWindow::levelApplied);
+    connect(worker_, &BmapWorker::ncOptionsReady, ncWindow_, &NcWindow::setOptions);
+    connect(ncWindow_, &NcWindow::optionsChanged, worker_, &BmapWorker::saveNcOptions);
 
     // NC window signal
     connect(ncWindow_, &NcWindow::cncChanged, this, [this](int val) {
@@ -258,30 +262,37 @@ void TrayIcon::buildMenu() {
     menu_->addSeparator();
 
     // ── Noise Cancellation (opens window) ──────────────────────────────────
-    auto* ncAction = menu_->addAction("Noise Cancellation...", this, [this] {
+    ncAction_ = menu_->addAction("Noise Cancellation...", this, [this] {
+        if (!ncWindow_->isVisible()) {
+            ncWindow_->setValue(lastState_.cncLevel);
+            if (lastState_.controls.testFlag(DeviceState::NoisePresets)) {
+                ncWindow_->setOptions({});
+                QMetaObject::invokeMethod(worker_, "fetchNcOptions", Qt::QueuedConnection);
+            }
+        }
         ncWindow_->show();
         ncWindow_->raise();
         ncWindow_->activateWindow();
     });
-    setHelpTip(ncAction, "menu.noise-cancellation");
+    setHelpTip(ncAction_, "menu.noise-cancellation");
 
     // ── Mode (opens window) ─────────────────────────────────────────────────
-    auto* modesAction = menu_->addAction("Modes...", this, [this] {
+    modesAction_ = menu_->addAction("Modes...", this, [this] {
         // Fetch fresh mode data when opening
         QMetaObject::invokeMethod(worker_, "fetchModeDetails", Qt::QueuedConnection);
         modeWindow_->show();
         modeWindow_->raise();
         modeWindow_->activateWindow();
     });
-    setHelpTip(modesAction, "menu.modes");
+    setHelpTip(modesAction_, "menu.modes");
 
     // ── Equalizer (opens window) ────────────────────────────────────────────
-    auto* eqAction = menu_->addAction("Equalizer...", this, [this] {
+    eqAction_ = menu_->addAction("Equalizer...", this, [this] {
         eqWindow_->show();
         eqWindow_->raise();
         eqWindow_->activateWindow();
     });
-    setHelpTip(eqAction, "menu.equalizer");
+    setHelpTip(eqAction_, "menu.equalizer");
 
     // ── Spatial audio submenu ───────────────────────────────────────────────
     spatialMenu_ = menu_->addMenu("Spatial Audio");
@@ -392,8 +403,12 @@ void TrayIcon::onStartOnLoginToggled(bool checked) {
 
 void TrayIcon::onStatusReady(DeviceState state) {
     const bool wasConnected = lastState_.connected;
+    const auto previousControls = lastState_.controls;
     lastState_ = state;
     reconnectInFlight_ = false;
+
+    if (state.connected != wasConnected)
+        setIcon(QIcon(state.connected ? ":/bosectl-qt.svg" : ":/bosectl-qt-unavailable.svg"));
 
     if (state.connected && !wasConnected) {
         qCInfo(lcTray) << "connected:" << state.deviceName
@@ -407,6 +422,10 @@ void TrayIcon::onStatusReady(DeviceState state) {
     }
 
     if (!state.connected) {
+        powerOffAction_->setVisible(true);
+        ncWindow_->close();
+        eqWindow_->close();
+        modeWindow_->close();
         headerMenu_->setTitle("Bose Headphones (disconnected)");
         renameAction_->setEnabled(false);
         batteryAction_->setText("Battery: --");
@@ -445,6 +464,26 @@ void TrayIcon::onStatusReady(DeviceState state) {
 
     firmwareAction_->setText(QString("Firmware: %1").arg(state.firmware));
     macAction_->setText(QString("MAC: %1").arg(state.mac));
+
+    const auto controls = state.controls;
+    if (controls != previousControls || !wasConnected) {
+        ncAction_->setVisible(controls.testFlag(DeviceState::Level));
+        modesAction_->setVisible(controls.testFlag(DeviceState::Modes));
+        eqAction_->setVisible(controls.testFlag(DeviceState::Equalizer));
+        sidetoneMenu_->menuAction()->setVisible(controls.testFlag(DeviceState::Sidetone));
+        spatialMenu_->menuAction()->setVisible(controls.testFlag(DeviceState::WindAndSpatial));
+        ancAction_->setVisible(controls.testFlag(DeviceState::Anc));
+        windAction_->setVisible(controls.testFlag(DeviceState::WindAndSpatial));
+        multipointAction_->setVisible(controls.testFlag(DeviceState::Multipoint));
+        multipointAction_->setEnabled(controls.testFlag(DeviceState::ToggleMultipoint));
+        autoPauseAction_->setVisible(controls.testFlag(DeviceState::AutoPause));
+        powerOffAction_->setVisible(controls.testFlag(DeviceState::PowerOff));
+        modeWindow_->setCapabilities(controls.testFlag(DeviceState::EditModes),
+                                     controls.testFlag(DeviceState::Anc));
+        ncWindow_->configure(controls.testFlag(DeviceState::Anc),
+                             controls.testFlag(DeviceState::WindAndSpatial),
+                             controls.testFlag(DeviceState::NoisePresets));
+    }
 
     // NC window (only when not visible, to avoid fighting the user)
     if (!ncWindow_->isVisible()) {
@@ -514,22 +553,32 @@ QStringList TrayIcon::statusLines() const {
                  .arg(s.deviceName)
                  .arg(s.battery)
                  .arg(workerBusy_ ? QStringLiteral(" · working…") : QString());
-    lines << QString("Mode: %1").arg(s.mode.isEmpty() ? QStringLiteral("—") : s.mode);
+    const auto controls = s.controls;
+    if (controls.testFlag(DeviceState::Modes))
+        lines << QString("Mode: %1").arg(s.mode.isEmpty() ? QStringLiteral("—") : s.mode);
 
-    QString ncBits = QString("ANC: %1").arg(s.ancEnabled ? "on" : "off");
-    if (s.ancEnabled) ncBits += QString(" · NC %1/%2").arg(s.cncLevel).arg(s.cncMax);
-    ncBits += QString(" · Wind: %1").arg(s.windBlock ? "on" : "off");
-    lines << ncBits;
+    QStringList noise;
+    const bool hasAnc = controls.testFlag(DeviceState::Anc);
+    if (hasAnc) noise << QString("ANC: %1").arg(s.ancEnabled ? "on" : "off");
+    if (controls.testFlag(DeviceState::Level) && (!hasAnc || s.ancEnabled))
+        noise << QString("NC %1/%2").arg(s.cncLevel).arg(s.cncMax);
+    if (controls.testFlag(DeviceState::WindAndSpatial))
+        noise << QString("Wind: %1").arg(s.windBlock ? "on" : "off");
+    if (!noise.isEmpty()) lines << noise.join(" · ");
 
-    lines << QString("Spatial: %1").arg(cap(s.spatial));
-    lines << QString("EQ: B %1 · M %2 · T %3")
-                 .arg(signedNum(s.eq.bass))
-                 .arg(signedNum(s.eq.mid))
-                 .arg(signedNum(s.eq.treble));
-    lines << QString("Sidetone: %1 · Multipoint: %2 · Auto-pause: %3")
-                 .arg(cap(s.sidetone))
-                 .arg(s.multipoint ? "on" : "off")
-                 .arg(s.autoPause ? "on" : "off");
+    if (controls.testFlag(DeviceState::WindAndSpatial))
+        lines << QString("Spatial: %1").arg(cap(s.spatial));
+    if (controls.testFlag(DeviceState::Equalizer))
+        lines << QString("EQ: B %1 · M %2 · T %3")
+                     .arg(signedNum(s.eq.bass), signedNum(s.eq.mid), signedNum(s.eq.treble));
+    QStringList features;
+    if (controls.testFlag(DeviceState::Sidetone))
+        features << QString("Sidetone: %1").arg(cap(s.sidetone));
+    if (controls.testFlag(DeviceState::Multipoint))
+        features << QString("Multipoint: %1").arg(s.multipoint ? "on" : "off");
+    if (controls.testFlag(DeviceState::AutoPause))
+        features << QString("Auto-pause: %1").arg(s.autoPause ? "on" : "off");
+    if (!features.isEmpty()) lines << features.join(" · ");
     return lines;
 }
 
@@ -568,9 +617,7 @@ void TrayIcon::onError(QString message) {
 
 void TrayIcon::onDisconnected() {
     qCInfo(lcTray) << "disconnected signal from worker";
-    reconnectInFlight_ = false;
-    lastState_ = DeviceState{};
-    onStatusReady(lastState_);
+    onStatusReady(DeviceState{});
 }
 
 void TrayIcon::onSidetoneSelected(QAction* action) {

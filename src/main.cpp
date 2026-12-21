@@ -47,17 +47,17 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // BOSECTL_QT_SIM=qc_ultra2 runs against a simulated headset and exports
+    // BOSECTL_QT_SIM=qc_ultra2 or nc700 runs against a simulated headset and exports
     // org.bosectl.qt /Sim for the test harness (docs/testing.md).
     std::shared_ptr<SimDevice> sim;
     const QString simType = qEnvironmentVariable("BOSECTL_QT_SIM");
     if (!simType.isEmpty()) {
-        if (simType != SimDevice::kDeviceType) {
-            qCCritical(lcTray) << "BOSECTL_QT_SIM: only" << SimDevice::kDeviceType
-                               << "is simulated, not" << simType;
+        if (simType != "qc_ultra2" && simType != "nc700") {
+            qCCritical(lcTray) << "BOSECTL_QT_SIM: expected qc_ultra2 or nc700, got" << simType;
             return 2;
         }
-        sim = std::make_shared<SimDevice>();
+        sim = std::make_shared<SimDevice>(simType == "nc700" ? SimDevice::Model::Nc700
+                                                             : SimDevice::Model::Ultra2);
         qCWarning(lcTray) << "running against a simulated" << simType << "headset";
     }
 

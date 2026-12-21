@@ -44,7 +44,7 @@ void describeInto(const QMenu* menu, int depth, QStringList& out) {
 QAction* findAction(const QMenu* menu, const QStringList& parts) {
     if (parts.isEmpty()) return nullptr;
     for (QAction* a : menu->actions()) {
-        if (a->isSeparator() || plain(a->text()) != parts.first()) continue;
+        if (!a->isVisible() || a->isSeparator() || plain(a->text()) != parts.first()) continue;
         if (parts.size() == 1) return a;
         if (a->menu()) return findAction(a->menu(), parts.mid(1));
     }
